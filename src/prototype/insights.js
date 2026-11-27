@@ -1,6 +1,19 @@
-import { addMonths, attendanceInPeriod, currentMembership, endDate, formatDate, localDate, membershipStatus, shiftDays, TIME_ZONE } from './domain.js';
+import { addMonths, attendanceInPeriod, currentMembership, endDate, formatDate, localDate, membershipStatus, shiftDays, TIME_ZONE, validDate } from './domain.js';
 
 export const isStaffVisit = row => ['Staff', 'Staff/Employee'].includes(row.member_category_snapshot);
+
+export function monthlyMembershipActivity(memberships, start, end) {
+  const months = new Map();
+  for (let first = start.slice(0, 7) + '-01'; first <= end; first = addMonths(first, 1)) {
+    months.set(first.slice(0, 7), { New: new Set(), Renew: new Set() });
+  }
+  for (const row of memberships) {
+    const { start_date: day, transaction_kind: kind } = row;
+    if (row.voided_at || !row.member_id || !validDate(day) || day < start || day > end) continue;
+    if (kind === 'New' || kind === 'Renew') months.get(day.slice(0, 7))[kind].add(row.member_id);
+  }
+  return Array.from(months, ([month, counts]) => ({ month, New: counts.New.size, Renew: counts.Renew.size }));
+}
 
 export function calendarPeriod(month) {
   const start = `${month}-01`;

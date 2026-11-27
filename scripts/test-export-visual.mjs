@@ -49,8 +49,9 @@ for(const [index,row] of daily.entries()) {
   assert.equal(row[0],attendance.reduce((sum,member)=>sum+Number(member[index]||0),0));
 }
 assert.equal(daily[1][0],0);
-for (const [sheet,range] of [['Read me','A1:B22'],['Members','A1:G3'],['Memberships','A1:J4'],['Attendance','A1:M8'],['Training','A1:F2'],['Body measurements','A1:H3'],['Daily attendance','A1:G11'],['Sale','A1:L3']]) {
+assert.deepEqual(savedSheets.find(sheet => sheet.sheet === 'Monthly New and Renew').data[1], ['2026-10', 0, 1]);
+for (const [sheet,range] of [['Read me','A1:B23'],['Members','A1:G3'],['Memberships','A1:J4'],['Attendance','A1:M8'],['Training','A1:F2'],['Body measurements','A1:H3'],['Daily attendance','A1:G11'],['Sale','A1:L3'],['Monthly New and Renew','A1:C2']]) {
   const preview=await workbook.render({sheetName:sheet,range,scale:1.5,format:'png'});
   await writeFile(`${folder}/export-${sheet.replaceAll(' ','-')}.png`,new Uint8Array(await preview.arrayBuffer()));
 }
-console.log('Export imported and reconciled, eight sheet previews rendered. Synthetic data only.');
+console.log('Export imported and reconciled, nine sheet previews rendered. Synthetic data only.');

@@ -3,10 +3,11 @@ import { GUEST_TYPES } from './catalogue.js';
 import { AttendanceCalendar } from './AttendanceCalendar.jsx';
 import { BodyMeasurements } from './BodyMeasurements.jsx';
 import { memberPath, isPlainNavigation } from '../routes.js';
-import { dashboardGroups } from './insights.js';
+import { dashboardGroups, monthlyMembershipActivity } from './insights.js';
+import { monthLabel } from './bodyMeasurements.js';
 import { attendanceCoverage } from './coverage.js';
 import { useState } from 'react';
-import { AreaChart, Area, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
+import { AreaChart, Area, CartesianGrid, Legend, Line, LineChart, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import { LayoutDashboard, Settings2, Activity, ArrowLeft, ArrowRight, ArrowUpRight, Archive, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock3, DoorOpen, Edit3, Info, Plus, RotateCw, Search, ShieldCheck, UserCheck, Users } from 'lucide-react';
 import { Avatar, Badge, Button, EmptyState, Field, Panel, SearchField, StatCard } from './components.jsx';
 import { ageOn, attendanceInPeriod, attendanceSeries, categoryLabel, currentMembership, endDate, findMembers, formatDate, formatTime, formatAttendanceTime, guestStatus, localDate, membershipStatus, shiftDays } from './domain.js';
@@ -30,6 +31,27 @@ export function AttendanceChart({ data, today, days = 14 }) {
       </AreaChart>
     </ResponsiveContainer>
   </div>;
+}
+
+function MonthlyMembershipChart({ memberships, today }) {
+  const start = new Date(today.slice(0, 7) + '-01T00:00:00Z');
+  start.setUTCMonth(start.getUTCMonth() - 5);
+  const months = monthlyMembershipActivity(memberships, start.toISOString().slice(0, 10), today);
+  return <Panel title="Monthly new and renewed members" subtitle="Last 6 months by membership start date · current month to date" className="monthly-memberships">
+    <div className="attendance-chart" role="img" aria-label={months.map(row => `${monthLabel(row.month)}: ${row.New} new, ${row.Renew} renewed`).join('. ')}>
+      <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+        <LineChart data={months} margin={{ top: 12, right: 18, left: -22, bottom: 4 }} accessibilityLayer>
+          <CartesianGrid strokeDasharray="4 5" vertical={false} stroke="var(--line)" />
+          <XAxis dataKey="month" tickFormatter={monthLabel} minTickGap={14} tick={{ fill: 'var(--muted)', fontSize: 12 }} tickLine={false} axisLine={false} />
+          <YAxis allowDecimals={false} tick={{ fill: 'var(--muted)', fontSize: 12 }} tickLine={false} axisLine={false} />
+          <Tooltip labelFormatter={monthLabel} contentStyle={{ background: 'var(--surface)', borderColor: 'var(--line)', borderRadius: 8 }} />
+          <Legend />
+          <Line dataKey="New" stroke="var(--accent)" strokeWidth={3} dot={{ r: 4 }} isAnimationActive={false} />
+          <Line dataKey="Renew" stroke="#448ca6" strokeWidth={2.5} strokeDasharray="6 4" dot={{ r: 2 }} isAnimationActive={false} />
+        </LineChart>
+      </ResponsiveContainer>
+    </div>
+  </Panel>;
 }
 
 function CategoryBreakdown({ data, rows, attendance = false }) {
@@ -72,6 +94,7 @@ export function Dashboard({ data, today, onNavigate, onProfile, onRenew, onDrill
     {coverage.last && coverage.last < today && <p className="scope-note">Latest recorded attendance: {formatDate(coverage.last)}. Today's and this week's zero counts mean no records loaded for those dates, not verified absence. Yellow/red counts use the last recorded visit and may be affected by missing history. <button className="text-button" onClick={() => onNavigate('analytics')}>View historical attendance</button></p>}
     <div className="stats-grid dashboard-stats"><StatCard label="Today's check-ins" value={groups.arrivals.length} description="View today's arrival records" icon={DoorOpen} accent onClick={() => onDrilldown('arrivals')} /><StatCard label="Registered members" value={groups.members.length} description="All current profiles, including guests" icon={Users} onClick={() => onDrilldown('members')} /><StatCard label="Expiring soon" value={groups.expiring.length} description="Ends today or within 14 days" icon={Clock3} onClick={() => onDrilldown('expiring')} /><StatCard label="New / Renew" value={groups.activity.length} description={`${groups.activity.filter(m=>m.activity_kind === 'New').length} new · ${groups.activity.filter(m=>m.activity_kind === 'Renew').length} renewed today`} icon={RotateCw} onClick={() => onDrilldown('activity')} /></div>
     <div className="dashboard-middle dashboard-overview"><Panel title="This week's attendance" subtitle="Recorded visits over the last 7 days"><AttendanceChart data={data} today={today} days={7} /><button className="panel-bottom-link" onClick={() => onNavigate('analytics')}>Explore trends in Analytics<ArrowRight size={17} /></button></Panel><MemberAttendancePanel groups={groups} onDrilldown={onDrilldown}/><Panel title="Your community" subtitle="Current profiles by category"><CategoryBreakdown data={data} rows={groups.members} /></Panel></div>
+    <MonthlyMembershipChart memberships={data.memberships} today={today} />
     <div className="dashboard-operations"><Panel title="Today's check-ins" subtitle="Latest recorded check-ins" action={<button className="text-button" onClick={() => onDrilldown('arrivals')}>View all<ArrowUpRight size={16} /></button>}><AttendanceList rows={groups.arrivals} data={data} onProfile={onProfile} limit={10} /><button className="panel-bottom-link" onClick={() => onNavigate('checkin')}>Go to check-in<ArrowRight size={17} /></button></Panel>
       <Panel title="Membership follow-up" subtitle="Upcoming end dates, in date order" action={<button className="text-button" onClick={() => onDrilldown('expiring')}>View all<ArrowUpRight size={16} /></button>}>{expiring.length ? <div className="followup-list">{expiring.slice(0, 5).map(({ member, membership }) => <div className="followup-person" key={member.id}><Avatar member={member} /><button className="person-text" onClick={() => onProfile(member.id)}><strong>{member.full_name}</strong><small>{endDate(membership) === today ? 'Ends today' : `Ends ${formatDate(endDate(membership), { year: undefined })}`}</small></button><Button onClick={() => onRenew(member.id)}>Renew<ArrowRight size={15} /></Button></div>)}</div> : <EmptyState title="No upcoming expiries" message="No memberships end in the next 14 days." />}</Panel></div>
 

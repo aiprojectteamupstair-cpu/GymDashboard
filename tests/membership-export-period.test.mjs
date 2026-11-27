@@ -19,6 +19,43 @@ function fixture() {
 }
 const sheet=(tables,name)=>tables.find(table=>table.name===name);
 
+test('monthly activity counts distinct people per recorded kind inside partial months, including imported history', () => {
+  const data = fixture();
+  const purchase = (id, member_id, start_date, transaction_kind, extra = {}) =>
+    ({ id, member_id, start_date, transaction_kind, record_origin: 'import', ...extra });
+  data.memberships = [
+    purchase('a', 'three', '2026-12-30', 'New'), purchase('b', 'three', '2026-12-31', 'New'),
+    purchase('c', 'six', '2026-12-31', 'New'), purchase('d', 'three', '2026-12-31', 'Renew'),
+    purchase('e', 'three', '2027-02-02', 'Renew'), purchase('early', 'year', '2026-12-29', 'Renew'),
+    purchase('late', 'six', '2027-02-03', 'New'), purchase('void', 'year', '2027-01-01', 'New', {voided_at:'2027-01-02'}),
+    purchase('unclassified', 'year', '2027-01-08', null),
+  ];
+  const tables = exportTables(data, {start:'2026-12-30', end:'2027-02-02'});
+  assert.deepEqual(sheet(tables, 'Monthly New and Renew').rows, [['2026-12',2,1],['2027-01',0,0],['2027-02',0,1]]);
+});
+
+test('Guest exports use the period visitor list across sheets, including unpaid and former guests', () => {
+  const data = fixture();
+  const day = '2026-10-01';
+  data.members.find(m => m.id === 'future').category_id = 'guest';
+  data.memberships.push(...['future','three'].map(id => ({
+    id: 'guest-plan-' + id, member_id: id, start_date: day, source_end_date: period.end,
+    member_category_snapshot: 'Guest', transaction_kind: 'New',
+  })));
+  data.training_purchases = [{id:'pt', member_id:'future', start_date:day}];
+  data.body_measurements = [{id:'measurement', member_id:'future', measurement_month:day}];
+  const visit = (id, member_id, attendance_date, extra = {}) => ({id, member_id, attendance_date, member_category_snapshot:'Guest', ...extra});
+  data.attendance.push(visit('outside','future','2026-09-30'), visit('void','future',day,{voided_at:day}),
+    visit('former','three',period.end), visit('again','guest',period.end));
+  const tables = exportTables(data, {...period,category:'guest'});
+  for (const name of ['Members','Attendance']) assert.deepEqual(sheet(tables,name).rows.map(row => row[1]), ['three','guest']);
+  assert.deepEqual(sheet(tables,'Memberships').rows.map(row => row[1]), ['three']);
+  assert.deepEqual(sheet(tables,'Sale').rows.map(row => row.at(-1)), ['guest-plan-three']);
+  for (const name of ['Training','Body measurements']) assert.equal(sheet(tables,name).rows.length, 0);
+  assert.deepEqual(sheet(tables,'Monthly New and Renew').rows, [['2026-10',1,0]]);
+  assert.equal(sheet(tables,'Daily attendance').rows.reduce((total,row)=>total+row[1].value,0),3);
+});
+
 test('selected period includes long plans and boundary expiries but not old/future/void memberships or unpaid guests',()=>{
   const data=fixture(),before=structuredClone(data),tables=exportTables(data,period);
   assert.deepEqual(sheet(tables,'Members').rows.map(row=>row[1]),['three','six','year','edge','renew','archived']);

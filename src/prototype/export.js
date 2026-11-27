@@ -1,6 +1,7 @@
 import { strToU8, zipSync } from 'fflate';
 import { ageOn, categoryLabel, endDate, formatDate, localDate, membershipStatus, shiftDays, validDate } from './domain.js';
 import { bodyFatPercent, kgToLb } from './bodyMeasurements.js';
+import { monthlyMembershipActivity } from './insights.js';
 
 const xml = value => Array.from(String(value ?? '')).filter(char => char.codePointAt(0) >= 32 || ['\t', '\n', '\r'].includes(char)).join('').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;');
 const column = index => { let result = ''; for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) result = String.fromCharCode(65 + (n - 1) % 26) + result; return result; };
@@ -78,18 +79,23 @@ export function exportTables(data, { start = '', end = '', category = 'all' } = 
   }
   const ids = new Set(attendance.map(a => a.member_id));
   // Attendance remains independent of paid membership eligibility, including guests.
-  const attendanceMembers = allMembers.filter(m => category === 'all' || m.category_id === category || ids.has(m.id));
+  const guestVisitorsOnly = filtered && category === 'guest';
+  const includesPerson = row => !guestVisitorsOnly || ids.has(row.member_id);
+  const attendanceMembers = allMembers.filter(m => ids.has(m.id) || (!guestVisitorsOnly && (category === 'all' || m.category_id === category)));
   const attendanceMemberIds = new Set(attendanceMembers.map(m=>m.id));
   const reviews=[];
   const normalizeCategory=value=>value==='Staff'?'Staff/Employee':value;
-  const allMemberships = uniqueRecords(data.memberships,'memberships');
-  const allTraining = uniqueRecords(data.training_purchases || [],'PT purchases');
+  const allMemberships = uniqueRecords(data.memberships.filter(includesPerson),'memberships');
+  const allTraining = uniqueRecords((data.training_purchases || []).filter(includesPerson),'PT purchases');
   const matchesCategory = label => category === 'all' || normalizeCategory(label) === normalizeCategory(selectedLabel);
+  const membershipMatchesCategory = row => {
+    const person = memberMap.get(row.member_id);
+    return matchesCategory(row.member_category_snapshot || (person && categoryLabel(data, person)));
+  };
   const memberships = allMemberships.filter(m=>{
     if (m.voided_at) return false;
     const person=memberMap.get(m.member_id);
-    const label=m.member_category_snapshot || (person && categoryLabel(data,person));
-    if (filtered ? !matchesCategory(label) : !attendanceMemberIds.has(m.member_id)) return false;
+    if (filtered ? !membershipMatchesCategory(m) : !attendanceMemberIds.has(m.member_id)) return false;
     if (filtered) {
       const from=m.start_date, through=endDate(m);
       if (validDate(from) && validDate(through) && from>through) {
@@ -106,10 +112,10 @@ export function exportTables(data, { start = '', end = '', category = 'all' } = 
     return true;
   });
   const memberIds=new Set(memberships.map(m=>m.member_id));
-  const members=filtered ? allMembers.filter(m=>memberIds.has(m.id)) : attendanceMembers;
+  const members=filtered && !guestVisitorsOnly ? allMembers.filter(m=>memberIds.has(m.id)) : attendanceMembers;
   const training = allTraining.filter(t => !t.voided_at && attendanceMemberIds.has(t.member_id));
   const sales = saleSheet(data, memberMap, allMemberships, allTraining, { start, end, matchesCategory });
-  const scope = filtered ? `Membership eligibility: ${formatDate(start)} to ${formatDate(end)} (Myanmar), inclusive. Members have at least one nonvoided membership overlapping this period; Memberships contains only those overlapping records.` : 'All members and history, including archived profiles.';
+  const scope = guestVisitorsOnly ? `Guests with a recorded Guest visit from ${formatDate(start)} to ${formatDate(end)} (Myanmar), inclusive. Members includes visitors without a paid plan. All sheets use this visitor list.` : filtered ? `Membership eligibility: ${formatDate(start)} to ${formatDate(end)} (Myanmar), inclusive. Members have at least one nonvoided membership overlapping this period; Memberships contains only those overlapping records.` : 'All members and history, including archived profiles.';
   const today = localDate();
   const statusDate=filtered ? end : today;
   const dates = attendance.map(a=>a.attendance_date).sort();
@@ -117,6 +123,8 @@ export function exportTables(data, { start = '', end = '', category = 'all' } = 
   const rangeEnd = filtered ? end : dates.at(-1) || today;
   const days = Math.round((Date.parse(rangeEnd)-Date.parse(rangeStart))/86400000)+1;
   if (!validDate(rangeStart) || !validDate(rangeEnd) || days<1 || days>366) throw new Error('Choose an export period of 1–366 days.');
+  const monthly = monthlyMembershipActivity(allMemberships.filter(membershipMatchesCategory),
+    start || sales.rows[0]?.[0].date || rangeStart, end || sales.rows.at(-1)?.[0].date || rangeEnd);
   const columns = Array.from({length:days},(_,i)=>shiftDays(rangeStart,i));
   const present = new Set(attendance.map(a=>`${a.member_id}/${a.attendance_date}`));
   const visitCategory = value => value?.trim() === 'Staff' ? 'Staff/Employee' : value?.trim() || 'Not recorded';
@@ -131,7 +139,7 @@ export function exportTables(data, { start = '', end = '', category = 'all' } = 
     const counts=dailyCategories.map(label=>dailyCounts.get(day).get(label) || 0);
     return [date(day),{formula:`SUM(C${index+2}:${column(dailyCategories.length+1)}${index+2})`,value:counts.reduce((sum,count)=>sum+count,0)},...counts];
   });
-  const measurementMembers=new Map(data.members.filter(m=>category==='all' || m.category_id===category).map(m=>[m.id,m]));
+  const measurementMembers=new Map(allMembers.filter(m=>guestVisitorsOnly ? ids.has(m.id) : category==='all' || m.category_id===category).map(m=>[m.id,m]));
   const measurements=(data.body_measurements || []).filter(row=>!row.deleted_at && measurementMembers.has(row.member_id)
     && (!filtered || (row.measurement_month.slice(0,7)>=start.slice(0,7) && row.measurement_month.slice(0,7)<=end.slice(0,7))))
     .sort((a,b)=>a.measurement_month.localeCompare(b.measurement_month) || measurementMembers.get(a.member_id).member_code.localeCompare(measurementMembers.get(b.member_id).member_code));
@@ -139,7 +147,7 @@ export function exportTables(data, { start = '', end = '', category = 'all' } = 
     { name: 'Read me', headers: ['Report', 'Details'], rows: [
       ['The Community Fitness', 'Member and attendance report'], ['Scope', scope], ['Attendance category', category === 'all' ? 'All categories' : selectedLabel || category], ['Exported on', date(today)],
       ['Timezone', 'Myanmar (Asia/Rangoon)'], ['Members', members.length], ['Memberships', memberships.length], ['Attendance', attendance.length], ['PT purchases', training.length],
-      ['Notes', 'Attendance: 1 = recorded presence. Blank = no matching check-in record, not proof of absence. Zero values are retained for calculations but displayed as blank. Includes selected members even with no visits. Current category or matching historical visits determine the selected population.'],
+      ['Notes', 'Attendance cells show 1 for a recorded visit and display zero as blank.'],
       ['Dates and status', `Membership status and member age are as of ${formatDate(statusDate)}${filtered?' (period end)':' (export date)'}. Membership end uses override, then source expiry, then calculated expiry. Original start/end dates are not clipped to the report period. Training status remains as of export date.`],
       ['Attendance calendar', 'All member categories use calendar months, from the 1st to the last day. Attendance sheet lists each actual visit once.'],
       ['Voucher No.', 'Memberships lists each saved membership voucher. A voucher may cover multiple people and is not a unique member ID. Blank means not recorded.'],
@@ -148,6 +156,7 @@ export function exportTables(data, { start = '', end = '', category = 'all' } = 
       ['Membership selection', 'Start <= period end AND effective end >= period start. Includes earlier purchases, expiry within the period and currently archived profiles whose membership covered the period. Excludes voids, expired-before-period and starts-after-period. Category filter uses membership category snapshot, falling back to current member category only when missing.'],
       ['Record identity', 'Members has one row per stable member ID. Memberships has one row per saved membership ID; distinct renewals/packages for the same person remain separate. Names, phone numbers and shared vouchers never merge people or purchases.'],
       ['Sale', `${sales.rows.length} purchase lines. Each membership and PT purchase uses its own recorded start date, including both period boundaries. Expiry and data-entry dates do not determine inclusion. Each row identifies one purchase. PT uses the linked membership category when available, otherwise the current member category. Unrecorded details are blank.`],
+      ['Monthly New and Renew', 'Counts distinct members by membership start date and recorded purchase type. A person with both types counts once in each column that month. Partial months use only the selected dates.'],
       ['Unconfirmed membership dates', `${reviews.length} records excluded from the selected-period member/membership population for date review. See review entries below; no missing dates were inferred.`],
       ['Other sheet populations', 'Attendance and Daily attendance retain recorded visits independently of paid membership, including guests. Training retains its existing history scope. Body measurements retains its monthly scope. Their populations need not equal the eligible Members sheet.'],
       ...reviews,
@@ -164,6 +173,8 @@ export function exportTables(data, { start = '', end = '', category = 'all' } = 
       rows:measurements.map((row,index)=>{const member=measurementMembers.get(row.member_id);return [member.member_code,member.full_name,categoryLabel(data,member),`${row.measurement_month.slice(5,7)}/${row.measurement_month.slice(0,4)}`,kgToLb(row.weight_kg),kgToLb(row.fat_mass_kg),kgToLb(row.skeletal_muscle_kg),{formula:`ROUND(F${index+2}/E${index+2}*100,2)`,value:bodyFatPercent(row.fat_mass_kg,row.weight_kg)}];}) },
     { name:'Daily attendance', headers:['Date','Total attendees',...dailyCategories], rows:dailyRows },
     sales,
+    { name: 'Monthly New and Renew', headers: ['Month', 'New members', 'Renewed members'],
+      rows: monthly.map(row => [row.month, row.New, row.Renew]) },
   ];
 }
 

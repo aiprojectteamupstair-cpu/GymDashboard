@@ -138,12 +138,12 @@ test('attendance matrix includes non-visitors and reconciles presence and histor
   assert.equal(tables.find(t => t.name === 'Memberships').rows.length,eligible.length);
 });
 
-test('Excel export has eight worksheets, typed dates, filters and literal input text', () => {
+test('Excel export has nine worksheets, typed dates, filters and literal input text', () => {
   const data = createDemoData('2026-09-18', now);
   data.members[0].full_name = '=HYPERLINK("invalid") & <test>';
   const zip = unzipSync(createPrototypeWorkbook(data));
   const workbook = strFromU8(zip['xl/workbook.xml']);
-  assert.equal((workbook.match(/<sheet /g) || []).length, 8);
+  assert.equal((workbook.match(/<sheet /g) || []).length, 9);
   const members = strFromU8(zip['xl/worksheets/sheet2.xml']);
   assert.ok(members.includes('=HYPERLINK(&quot;invalid&quot;) &amp; &lt;test&gt;'));
   assert.ok(!members.includes('<f>'));

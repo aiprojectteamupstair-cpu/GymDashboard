@@ -1,6 +1,22 @@
 # Project context and working rules
 
-Last updated: 2026-11-06. Business: The Community Fitness By Strategy First Gym.
+Last updated: 2026-11-09. Business: The Community Fitness By Strategy First Gym.
+
+## November 9 final import status
+
+The user released all prior July–October and November 1–6 holds. Supabase batch
+`release-20261109-72f7cd03-45ca400e` committed at 09:49:02 Myanmar time.
+The November 6 counts below describe the earlier batch. Current source holds
+are zero. All 520 historical source identities and 796 history records reconcile.
+Active July–October attendance totals are 1,165 / 2,155 / 2,125 / 1,750 (7,195).
+All 36 November workbook purchases/day passes and 341 visit-days reconcile.
+November 1–6 has 342 active visits including one staff-only visit.
+The two blank workbook record types are finalized as unspecified history.
+Existing code owners retain their reservations. Use the private dated UUID
+mapping when resolving workbook IDs, including period-specific guest identities.
+Private backup, mapping CSV, result and recovery proof are under
+`.private-imports/hold-release-2026-11-09/`. Exact inverse recovery and replay
+passed, with zero duplicate days or orphans and all 182 after-rows verified.
 
 ## November 6 final-source replacement — committed with holds
 
