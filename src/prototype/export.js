@@ -2,6 +2,7 @@ import { strToU8, zipSync } from 'fflate';
 import { ageOn, categoryLabel, endDate, formatDate, localDate, membershipStatus, shiftDays, validDate } from './domain.js';
 import { bodyFatPercent, kgToLb } from './bodyMeasurements.js';
 import { monthlyMembershipActivity } from './insights.js';
+import { managementReport } from './managementReport.js';
 
 const xml = value => Array.from(String(value ?? '')).filter(char => char.codePointAt(0) >= 32 || ['\t', '\n', '\r'].includes(char)).join('').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;');
 const column = index => { let result = ''; for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) result = String.fromCharCode(65 + (n - 1) % 26) + result; return result; };
@@ -175,6 +176,7 @@ export function exportTables(data, { start = '', end = '', category = 'all' } = 
     sales,
     { name: 'Monthly New and Renew', headers: ['Month', 'New members', 'Renewed members'],
       rows: monthly.map(row => [row.month, row.New, row.Renew]) },
+    managementReport(data, today),
   ];
 }
 
@@ -188,8 +190,37 @@ function workbookStyles() {
     <fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fill('FF242424')}${fill('FFD9D9D9')}${fill('FFFCEFF1')}</fills>
     <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
     <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-    <cellXfs count="17">${style(0,0)}${style(1,2,0,true)}${style(0,3)}${style(0,0,164,true)}${style(0,3,164,true)}${style(2,4,165,true)}${style(0,0,165,true)}${style(0,3,165,true)}${style(1,2,1,true)}${style(0,0,49)}${style(0,3,49)}${style(0,0,2,true)}${style(0,3,2,true)}${style(0,0,166,true)}${style(0,3,166,true)}${style(0,0,1,true)}${style(0,3,1,true)}</cellXfs>
+    <cellXfs count="21">${style(0,0)}${style(1,2,0,true)}${style(0,3)}${style(0,0,164,true)}${style(0,3,164,true)}${style(2,4,165,true)}${style(0,0,165,true)}${style(0,3,165,true)}${style(1,2,1,true)}${style(0,0,49)}${style(0,3,49)}${style(0,0,2,true)}${style(0,3,2,true)}${style(0,0,166,true)}${style(0,3,166,true)}${style(0,0,1,true)}${style(0,3,1,true)}${style(1,2)}${style(2,4)}${style(0,0,10,true)}${style(0,3,10,true)}</cellXfs>
     <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+}
+
+function managementXml(table) {
+  const last = column(table.headers.length - 1);
+  const merges = [];
+  const header = table.headers.map((value, index) => cell(value, 1, index, index ? 1 : 17)).join('');
+  const rows = table.rows.map(({ label, values, format }, index) => {
+    const row = index + 2;
+    if (!values) {
+      if (last !== 'A') merges.push(`<mergeCell ref="A${row}:${last}${row}"/>`);
+      const style = { section: 17, group: 18, note: 9 }[format];
+      const height = format === 'note' ? 18 * Math.ceil(label.length / Math.min(118, 48 + 12 * (table.headers.length - 1))) + 12 : 26;
+      return `<row r="${row}" ht="${height}" customHeight="1">${cell(label, row, 0, style)}</row>`;
+    }
+    const band = index % 2;
+    const style = { count: 15, percent: 19, decimal: 11 }[format] + band;
+    const cells = values.map((value, col) => cell(value, row, col + 1, style)).join('');
+    return `<row r="${row}" ht="24" customHeight="1">${cell(label, row, 0, band * 2)}${cells}</row>`;
+  });
+  return `<?xml version="1.0" encoding="UTF-8"?>
+    <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+      <sheetViews><sheetView workbookViewId="0" showGridLines="0">
+        <pane xSplit="1" ySplit="1" topLeftCell="B2" activePane="bottomRight" state="frozen"/>
+      </sheetView></sheetViews>
+      <cols><col min="1" max="1" width="58" customWidth="1"/>
+        <col min="2" max="${Math.max(2, table.headers.length)}" width="16" customWidth="1"/></cols>
+      <sheetData><row r="1" ht="34" customHeight="1">${header}</row>${rows.join('')}</sheetData>
+      ${merges.length ? `<mergeCells count="${merges.length}">${merges.join('')}</mergeCells>` : ''}
+    </worksheet>`;
 }
 
 export function createPrototypeWorkbook(data, scope) {
@@ -202,6 +233,10 @@ export function createPrototypeWorkbook(data, scope) {
   add('xl/_rels/workbook.xml.rels', `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${tables.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${tables.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`);
   add('xl/styles.xml', workbookStyles());
   tables.forEach((table, i) => {
+    if (table.name === 'Monthly Management Report') {
+      add(`xl/worksheets/sheet${i + 1}.xml`, managementXml(table));
+      return;
+    }
     const matrix = table.name === 'Attendance';
     const headerRow = matrix ? 2 : 1;
     const merges = [];

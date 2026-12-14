@@ -109,7 +109,7 @@ export default function LiveApp() {
   async function exportData(scope) {
     const owner = sync.current().owner;
     try {
-      const current = await backend.loadWorkspace(owner);
+      const current = await backend.loadWorkspace(owner, { forExport: true });
       if (owner !== sync.current().owner) return;
       downloadPrototypeWorkbook(current.data, scope);
     } catch (err) { setError(`Export failed: ${err.message}`); void sync.refresh({ force: true }); }

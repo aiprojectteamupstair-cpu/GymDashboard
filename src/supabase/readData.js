@@ -44,7 +44,7 @@ export function normalizeSnapshot(tables) {
   return result;
 }
 
-export async function loadLiveData(client, expectedUserId) {
+export async function loadLiveData(client, expectedUserId, { forExport = false } = {}) {
   if (client.loadWorkspace) return client.loadWorkspace(expectedUserId);
   const { data: identity, error: authError } = await client.auth.getUser();
   if (authError) throw authError;
@@ -53,7 +53,11 @@ export async function loadLiveData(client, expectedUserId) {
     .eq('user_id', identity.user.id).eq('enabled', true).is('deleted_at', null).maybeSingle();
   if (error) throw error;
   if (!staff) throw new Error('Your account does not have an enabled staff profile. Contact the Admin.');
-  const pairs = await Promise.all(Object.entries(COLUMNS).map(async ([table, columns]) => [table, await readAll(client, table, columns)]));
+  const selections = forExport ? {
+    ...COLUMNS,
+    memberships: COLUMNS.memberships + ',report_record_type:source_reference->original->>"Record Type"',
+  } : COLUMNS;
+  const pairs = await Promise.all(Object.entries(selections).map(async ([table, columns]) => [table, await readAll(client, table, columns)]));
   // Check the role again after loading so a revoked profile cannot publish an in-flight result.
   const check = await client.from('app_staff').select('id').eq('id', staff.id).eq('enabled', true).is('deleted_at', null).maybeSingle();
   if (check.error) throw check.error;

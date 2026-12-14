@@ -11,6 +11,6 @@ export function createSupabaseBackend({ key }) {
   return {
     auth: client.auth,
     functions: client.functions,
-    loadWorkspace: owner => loadLiveData(client, owner),
+    loadWorkspace: (owner, options) => loadLiveData(client, owner, options),
   };
 }

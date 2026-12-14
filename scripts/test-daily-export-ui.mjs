@@ -69,7 +69,7 @@ try {
     if(includesSale) { assert.match(memberships,/long-plan/);assert.match(memberships,/current-plan/); }
     if(category==='guest') assert.doesNotMatch(strFromU8(zip['xl/worksheets/sheet4.xml']), /Absent Guest/);
     assert.match(strFromU8(zip['xl/worksheets/sheet9.xml']),new RegExp(`<c r="C2"[^>]*><v>${includesSale ? 1 : 0}</v>`));
-    assert.equal((strFromU8(zip['xl/workbook.xml']).match(/<sheet /g)||[]).length,9);
+    assert.equal((strFromU8(zip['xl/workbook.xml']).match(/<sheet /g)||[]).length,10);
     const sales=strFromU8(zip['xl/worksheets/sheet8.xml']);
     assert.equal((sales.match(/<row /g)||[]).length,includesSale?3:1);
     assert.doesNotMatch(sales,/long-plan|old-plan|expired-plan/);
@@ -79,5 +79,5 @@ try {
     if(category==='all') await writeFile('.local-db/ui-checks/daily-attendance-browser-export.xlsx',bytes);
   }
   assert.deepEqual(errors,[]);
-  console.log('Analytics export verified: nine sheets, period membership and PT sales, category filters and daily attendance.');
+  console.log('Analytics export verified: ten sheets, period membership and PT sales, category filters and daily attendance.');
 } finally {await browser.close();}
